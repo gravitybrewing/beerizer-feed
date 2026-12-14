@@ -31,7 +31,7 @@ jobs:
           rm -f all.csv
 
           for p in 1 2 3 4 5 6 7 8; do
-            curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -A "Mozilla/5.0" -H "Cache-Control: no-cache" --cookie "localization=HU" "https://gravity.shop/collections/sor?view=beerizer&page=$p&nocache=$(date +%s)" -o "page$p.csv"
+            curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -A "Mozilla/5.0" -H "Cache-Control: no-cache" --cookie "localization=DE; cart_currency=EUR" "https://gravity.shop/collections/sor?view=beerizer&page=$p&nocache=$(date +%s)" -o "page$p.csv"
 
             echo "page $p: $(wc -l < page$p.csv) lines"
             cat "page$p.csv" >> all.csv
