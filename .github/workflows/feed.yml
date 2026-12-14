@@ -31,7 +31,15 @@ jobs:
           rm -f all.csv
 
           for p in 1 2 3 4 5 6 7 8; do
-            curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -A "Mozilla/5.0" -H "Cache-Control: no-cache" --cookie "localization=DE; cart_currency=EUR" "https://gravity.shop/collections/sor?view=beerizer&page=$p&nocache=$(date +%s)" -o "page$p.csv"
+            curl -fsSL \
+              --retry 5 \
+              --retry-all-errors \
+              --retry-delay 10 \
+              -A "Mozilla/5.0" \
+              -H "Cache-Control: no-cache" \
+              --cookie "localization=DE; cart_currency=EUR" \
+              "https://gravity.shop/collections/sor?view=beerizer&page=$p&nocache=$(date +%s)" \
+              -o "page$p.csv"
 
             echo "page $p: $(wc -l < page$p.csv) lines"
             cat "page$p.csv" >> all.csv
@@ -47,6 +55,43 @@ jobs:
 
           test "$new" -gt 50
           test "$new" -ge $((old * 9 / 10))
+
+      - name: Validate CSV and EUR prices
+        run: |
+          python3 - <<'PY'
+          import csv
+
+          with open("new.csv", encoding="utf-8", newline="") as f:
+              rows = list(csv.DictReader(f, strict=True))
+
+          if not rows:
+              raise SystemExit("ERROR: Feed is empty.")
+
+          invalid = [
+              row for row in rows
+              if not (row.get("price") or "").endswith(" EUR")
+          ]
+
+          if invalid:
+              print("ERROR: Non-EUR prices detected:")
+              for row in invalid:
+                  print(
+                      row.get("id"),
+                      row.get("title"),
+                      row.get("price")
+                  )
+              raise SystemExit(1)
+
+          print(f"Currency check passed: {len(rows)} products priced in EUR.")
+
+          print("---- Product prices ----")
+          for row in rows:
+              print(
+                  row.get("id"),
+                  row.get("title"),
+                  row.get("price")
+              )
+          PY
 
           mv new.csv beerizer.csv
           rm -f all.csv page*.csv
