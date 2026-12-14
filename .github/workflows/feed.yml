@@ -25,10 +25,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download feed pages
+      - name: Download feed pages in EUR
         run: |
-          old=$(wc -l < beerizer.csv 2>/dev/null || echo 0)
-          rm -f all.csv
+          old=0
+          if [ -f beerizer.csv ]; then
+            old=$(wc -l < beerizer.csv)
+          fi
+
+          rm -f all.csv new.csv page*.csv cookies.txt
+          touch cookies.txt
+
+          echo "---- Selecting German Shopify market ----"
+
+          feed_url=$(curl -fsSL \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 10 \
+            -A "Mozilla/5.0" \
+            -b cookies.txt \
+            -c cookies.txt \
+            --data-urlencode "form_type=localization" \
+            --data-urlencode "_method=put" \
+            --data-urlencode "country_code=DE" \
+            --data-urlencode "return_to=/collections/sor" \
+            "https://gravity.shop/localization" \
+            -o /dev/null \
+            -w '%{url_effective}')
+
+          feed_url="${feed_url%%\?*}"
+
+          echo "Localized collection URL: $feed_url"
+
+          echo "---- Downloading product data ----"
 
           for p in 1 2 3 4 5 6 7 8; do
             curl -fsSL \
@@ -37,8 +65,9 @@ jobs:
               --retry-delay 10 \
               -A "Mozilla/5.0" \
               -H "Cache-Control: no-cache" \
-              --cookie "localization=DE; cart_currency=EUR" \
-              "https://gravity.shop/collections/sor?view=beerizer&page=$p&nocache=$(date +%s)" \
+              -b cookies.txt \
+              -c cookies.txt \
+              "$feed_url?view=beerizer&page=$p&nocache=$(date +%s%N)" \
               -o "page$p.csv"
 
             echo "page $p: $(wc -l < page$p.csv) lines"
@@ -50,9 +79,6 @@ jobs:
           new=$(wc -l < new.csv)
           echo "old=$old new=$new"
 
-          echo "---- beers received ----"
-          cut -d, -f1-2 new.csv
-
           test "$new" -gt 50
           test "$new" -ge $((old * 9 / 10))
 
@@ -60,12 +86,25 @@ jobs:
         run: |
           python3 - <<'PY'
           import csv
+          from collections import Counter
 
-          with open("new.csv", encoding="utf-8", newline="") as f:
+          with open("new.csv", encoding="utf-8-sig", newline="") as f:
               rows = list(csv.DictReader(f, strict=True))
 
           if not rows:
               raise SystemExit("ERROR: Feed is empty.")
+
+          currencies = Counter(
+              (row.get("price") or "").split()[-1]
+              if (row.get("price") or "").split()
+              else "MISSING"
+              for row in rows
+          )
+
+          print("---- Currency summary ----")
+
+          for currency, count in currencies.items():
+              print(f"{currency}: {count} products")
 
           invalid = [
               row for row in rows
@@ -73,18 +112,21 @@ jobs:
           ]
 
           if invalid:
-              print("ERROR: Non-EUR prices detected:")
+              print("ERROR: Non-EUR prices detected.")
+
               for row in invalid:
                   print(
                       row.get("id"),
                       row.get("title"),
                       row.get("price")
                   )
+
               raise SystemExit(1)
 
-          print(f"Currency check passed: {len(rows)} products priced in EUR.")
+          print(f"SUCCESS: All {len(rows)} products are priced in EUR.")
 
-          print("---- Product prices ----")
+          print("---- Products and prices ----")
+
           for row in rows:
               print(
                   row.get("id"),
@@ -94,14 +136,14 @@ jobs:
           PY
 
           mv new.csv beerizer.csv
-          rm -f all.csv page*.csv
+          rm -f all.csv page*.csv cookies.txt
 
       - name: Save feed
         run: |
           git config user.name "feed-bot"
           git config user.email "feed-bot@users.noreply.github.com"
           git add beerizer.csv
-          git diff --cached --quiet || git commit -m "Update feed"
+          git diff --cached --quiet || git commit -m "Update EUR feed"
           git push
 
       - name: Prepare GitHub Pages files
