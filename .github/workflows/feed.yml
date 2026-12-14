@@ -1,36 +1,56 @@
 name: Build Beerizer feed
+
 on:
   schedule:
     - cron: '7,37 * * * *'
   workflow_dispatch:
+
 permissions:
   contents: write
+  pages: write
+  id-token: write
+
 concurrency:
   group: feed
   cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
     steps:
       - uses: actions/checkout@v4
+
       - name: Download feed pages
         run: |
           old=$(wc -l < beerizer.csv 2>/dev/null || echo 0)
           rm -f all.csv
+
           for p in 1 2 3 4 5 6 7 8; do
-            curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -A "Mozilla/5.0" -H "Cache-Control: no-cache" --cookie "localization=HU" "https://gravity.shop/collections/sor?view=beerizer&page=$p&nocache=$(date +%s)" -o "page$p.csv" || continue
+            curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -A "Mozilla/5.0" -H "Cache-Control: no-cache" --cookie "localization=HU" "https://gravity.shop/collections/sor?view=beerizer&page=$p&nocache=$(date +%s)" -o "page$p.csv"
+
             echo "page $p: $(wc -l < page$p.csv) lines"
             cat "page$p.csv" >> all.csv
           done
+
           tr -d '\r' < all.csv | awk 'NF && !seen[$0]++' > new.csv
+
           new=$(wc -l < new.csv)
           echo "old=$old new=$new"
+
           echo "---- beers received ----"
           cut -d, -f1-2 new.csv
+
           test "$new" -gt 50
           test "$new" -ge $((old * 9 / 10))
+
           mv new.csv beerizer.csv
           rm -f all.csv page*.csv
+
       - name: Save feed
         run: |
           git config user.name "feed-bot"
@@ -38,3 +58,17 @@ jobs:
           git add beerizer.csv
           git diff --cached --quiet || git commit -m "Update feed"
           git push
+
+      - name: Prepare GitHub Pages files
+        run: |
+          mkdir -p public
+          cp beerizer.csv public/beerizer.csv
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: ./public
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
