@@ -18,7 +18,7 @@ jobs:
           old=$(wc -l < beerizer.csv 2>/dev/null || echo 0)
           rm -f all.csv
           for p in 1 2 3 4 5 6 7 8; do
-            curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -A "Mozilla/5.0" "https://gravity.shop/collections/sor?view=beerizer&country=HU&page=$p" >> all.csv || true
+            curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -A "Mozilla/5.0" "https://gravity.shop/collections/sor?view=beerizer&page=$p" >> all.csv || true
           done
           tr -d '\r' < all.csv | awk 'NF && !seen[$0]++' > new.csv
           new=$(wc -l < new.csv)
