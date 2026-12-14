@@ -18,20 +18,6 @@ jobs:
           old=$(wc -l < beerizer.csv 2>/dev/null || echo 0)
           rm -f all.csv
           for p in 1 2 3 4 5 6 7 8; do
-            curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -A "Mozilla/5.0" "https://gravity.shop/collections/sor?view=beerizer&page=$p" >> all.csv || true
-          done
-          tr -d '\r' < all.csv | awk 'NF && !seen[$0]++' > new.csv
-          new=$(wc -l < new.csv)
-          echo "old=$old new=$new"
-          test "$new" -gt 50
-          test "$new" -ge $((old * 9 / 10))
-          mv new.csv beerizer.csv
-          rm -f all.csv
-            - name: Download feed pages
-        run: |
-          old=$(wc -l < beerizer.csv 2>/dev/null || echo 0)
-          rm -f all.csv
-          for p in 1 2 3 4 5 6 7 8; do
             curl -fsS --retry 5 --retry-all-errors --retry-delay 10 -A "Mozilla/5.0" -H "Cache-Control: no-cache" --cookie "localization=HU" "https://gravity.shop/collections/sor?view=beerizer&page=$p&nocache=$(date +%s)" -o "page$p.csv" || continue
             echo "page $p: $(wc -l < page$p.csv) lines"
             cat "page$p.csv" >> all.csv
@@ -45,3 +31,10 @@ jobs:
           test "$new" -ge $((old * 9 / 10))
           mv new.csv beerizer.csv
           rm -f all.csv page*.csv
+      - name: Save feed
+        run: |
+          git config user.name "feed-bot"
+          git config user.email "feed-bot@users.noreply.github.com"
+          git add beerizer.csv
+          git diff --cached --quiet || git commit -m "Update feed"
+          git push
